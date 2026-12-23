@@ -1,7 +1,4 @@
-"""Поиск по учебным PDF: загрузка, разбивка на фрагменты, поиск по смыслу.
-
-Положите свои PDF в папку data/ рядом с этим файлом и запустите скрипт.
-"""
+"""Поиск по учебным PDF. PDF кладутся в папку data/."""
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,24 +7,22 @@ import numpy as np
 from pypdf import PdfReader
 from sentence_transformers import SentenceTransformer
 
-# Многоязычная модель: понимает и русский, и английский текст
+# multilingual, работает с русским и английским
 MODEL_NAME = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 DATA_DIR = Path(__file__).parent / "data"
 
-# Конец предложения: . ! ? … и пробел после них (но не номер раздела вроде «5.»)
+# конец предложения, кроме номеров разделов вида "5."
 SENTENCE_END = re.compile(r"(?<=[.!?…])(?<!\d\.)\s+")
 
 
 @dataclass
 class Chunk:
-    """Фрагмент текста и место, откуда он взят."""
     text: str
     source: str
     page: int
 
 
 class PDFLoader:
-    """Достаёт текст из PDF постранично."""
 
     def load(self, path: Path) -> list[tuple[int, str]]:
         reader = PdfReader(str(path))
@@ -40,7 +35,7 @@ class PDFLoader:
 
 
 class TextChunker:
-    """Версия 1: режет текст по символам с перекрытием (может разрезать слово)."""
+    # v1: фиксированная длина в символах, с перекрытием
 
     def __init__(self, chunk_size: int = 800, overlap: int = 150):
         if overlap >= chunk_size:
@@ -61,11 +56,7 @@ class TextChunker:
 
 
 class SentenceChunker:
-    """Версия 2: собирает фрагменты из целых предложений.
-
-    Фрагмент не превышает max_chars, а последние overlap_sentences предложений
-    повторяются в начале следующего, чтобы не терять смысл на границе.
-    """
+    # v2: фрагменты из целых предложений, перекрытие в overlap_sentences предложений
 
     def __init__(self, max_chars: int = 800, overlap_sentences: int = 1):
         self.max_chars = max_chars
@@ -79,7 +70,6 @@ class SentenceChunker:
             if current and len(" ".join(current + [sentence])) > self.max_chars:
                 chunks.append(Chunk(" ".join(current), source, page))
                 current = current[-self.overlap_sentences:] if self.overlap_sentences else []
-                # Если даже с перекрытием не помещается — начинаем с чистого листа
                 if len(" ".join(current + [sentence])) > self.max_chars:
                     current = []
             current.append(sentence)
@@ -91,7 +81,7 @@ class SentenceChunker:
         result = []
         for sentence in SENTENCE_END.split(text):
             sentence = sentence.strip()
-            # Слишком длинное «предложение» (таблица, код) режем по словам
+            # очень длинные куски (таблицы, код) режем по словам
             while len(sentence) > self.max_chars:
                 cut = sentence.rfind(" ", 0, self.max_chars)
                 cut = cut if cut > 0 else self.max_chars
@@ -103,7 +93,6 @@ class SentenceChunker:
 
 
 class VectorIndex:
-    """Хранит эмбеддинги фрагментов и ищет ближайшие к вопросу."""
 
     def __init__(self, model_name: str = MODEL_NAME, model: SentenceTransformer | None = None):
         if model is None:
@@ -121,7 +110,7 @@ class VectorIndex:
 
     def search(self, query: str, k: int = 3) -> list[tuple[Chunk, float]]:
         query_vec = self._encode([query])[0]
-        # Векторы нормированы, поэтому скалярное произведение = косинусное сходство
+        # векторы нормированы, поэтому dot product = cosine similarity
         scores = self.embeddings @ query_vec
         top_ids = np.argsort(-scores)[:k]
         return [(self.chunks[i], float(scores[i])) for i in top_ids]
@@ -154,7 +143,7 @@ def main() -> None:
 
     chunks = build_chunks(DATA_DIR)
     if not chunks:
-        print("Текст не извлёкся. Возможно, PDF — это скан (картинки), возьмите другой файл.")
+        print("Текст не извлёкся. Возможно, PDF отсканирован.")
         return
 
     index = VectorIndex()
@@ -162,7 +151,7 @@ def main() -> None:
     print(f"\nГотово: проиндексировано {len(chunks)} фрагментов.")
 
     while True:
-        query = input("\nВаш вопрос (Enter без текста — выход): ").strip()
+        query = input("\nВаш вопрос (пустая строка для выхода): ").strip()
         if not query:
             break
         for rank, (chunk, score) in enumerate(index.search(query), start=1):

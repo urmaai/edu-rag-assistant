@@ -1,10 +1,9 @@
-"""Генерация ответа: LLM отвечает на вопрос, опираясь на найденные фрагменты (RAG)."""
+"""Генерация ответа LLM по найденным фрагментам."""
 import torch
 from transformers import pipeline
 
 from rag_search import Chunk, VectorIndex
 
-# Небольшая открытая модель с хорошим русским; помещается на бесплатный GPU в Colab
 LLM_NAME = "Qwen/Qwen2.5-3B-Instruct"
 
 SYSTEM_PROMPT = (
@@ -17,7 +16,6 @@ SYSTEM_PROMPT = (
 
 
 class AnswerGenerator:
-    """Обёртка над языковой моделью Hugging Face."""
 
     def __init__(self, model_name: str = LLM_NAME):
         if not torch.cuda.is_available():
@@ -38,7 +36,6 @@ class AnswerGenerator:
 
 
 class RAGAssistant:
-    """Поиск + генерация: находит фрагменты и просит LLM ответить по ним."""
 
     def __init__(self, index: VectorIndex, generator: AnswerGenerator, k: int = 3):
         self.index = index
